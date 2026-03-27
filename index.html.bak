@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vida Real 2D - Cidade Completa</title>
+<style>
+body, html { margin:0; padding:0; overflow:hidden; font-family:Arial,sans-serif; }
+#menu {
+  position:absolute; width:100%; height:100%; background:linear-gradient(to bottom,#4facfe,#00f2fe);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:10;
+}
+#menu h1 { font-size:3rem; color:white; margin-bottom:30px; animation: bounce 1s infinite alternate; }
+@keyframes bounce { 0%{transform:translateY(0);} 100%{transform:translateY(-20px);} }
+#menu button { font-size:2rem; padding:15px 30px; border:none; border-radius:10px; background:white; cursor:pointer; margin-bottom:20px; }
+#menu .credits { margin-top:40px; color:white; font-size:1rem; }
+
+#gameCanvas { display:block; background:#87ceeb; }
+
+#controls {
+  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+  display:flex; gap:15px; z-index:5;
+}
+#controls button { font-size:2rem; padding:15px 25px; border:none; border-radius:10px; background:rgba(255,255,255,0.7); }
+
+#hud { position:fixed; top:10px; left:10px; font-size:1.2rem; color:white; z-index:5; background:rgba(0,0,0,0.3); padding:5px 10px; border-radius:10px; }
+
+#mission { position:fixed; top:60px; left:10px; font-size:1rem; color:white; z-index:5; background:rgba(0,0,0,0.3); padding:5px 10px; border-radius:10px; }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>🌟 Vida Real 2D 🌟</h1>
+  <button id="startBtn">Começar História</button>
+  <p class="credits">Créditos: @santzxw_._</p>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="controls">
+  <button id="up">⬆️</button>
+  <button id="left">⬅️</button>
+  <button id="down">⬇️</button>
+  <button id="right">➡️</button>
+</div>
+
+<div id="hud">
+Energia: <span id="energy">100</span> | Fome: <span id="hunger">100</span> | Dinheiro: $<span id="money">0</span> | Saúde: <span id="health">100</span>
+</div>
+
+<div id="mission">
+Missão atual: Trabalhar para ganhar $20
+</div>
+
+<script>
+// --- Canvas ---
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// --- Player ---
+let player = { x:100, y:canvas.height-150, size:50, speed:4, energy:100, hunger:100, money:0, health:100 };
+
+// --- Objetos interativos ---
+let objects = [
+  {x:400, y:canvas.height-150, width:60, height:60, type:"bed", color:"#ffcccc", action:()=>{player.energy=Math.min(100, player.energy+1);}},
+  {x:600, y:canvas.height-150, width:60, height:60, type:"fridge", color:"#ccffcc", action:()=>{player.hunger=Math.min(100, player.hunger+1);}},
+  {x:800, y:canvas.height-150, width:60, height:60, type:"work", color:"#ccccff", action:()=>{player.money+=1;}},
+  {x:1000, y:canvas.height-150, width:60, height:60, type:"gym", color:"#ffccff", action:()=>{player.health=Math.min(100, player.health+0.5);}},
+  {x:1200, y:canvas.height-150, width:60, height:60, type:"store", color:"#ffffcc", action:()=>{if(player.money>=5){player.money-=5;player.hunger=Math.min(100, player.hunger+5);}}},
+  {x:1400, y:canvas.height-150, width:60, height:60, type:"hospital", color:"#ff9999", action:()=>{player.health=Math.min(100, player.health+1);}},
+  {x:1600, y:canvas.height-150, width:60, height:60, type:"bank", color:"#99ffff", action:()=>{player.money+=0;}}
+];
+
+// --- Controles ---
+let keys = {up:false, down:false, left:false, right:false};
+
+// --- Menu ---
+const startBtn = document.getElementById("startBtn");
+const menu = document.getElementById("menu");
+startBtn.addEventListener("click", () => { menu.style.display="none"; update(); });
+
+// --- HUD ---
+const energySpan = document.getElementById("energy");
+const hungerSpan = document.getElementById("hunger");
+const moneySpan = document.getElementById("money");
+const healthSpan = document.getElementById("health");
+const missionDiv = document.getElementById("mission");
+
+// --- Controles de toque ---
+["up","down","left","right"].forEach(dir=>{
+  document.getElementById(dir).addEventListener("touchstart", e=>{ keys[dir]=true; e.preventDefault(); });
+  document.getElementById(dir).addEventListener("touchend", e=>{ keys[dir]=false; e.preventDefault(); });
+});
+
+// --- Teclado ---
+window.addEventListener("keydown", e=>{
+  if(e.key==="ArrowUp") keys.up=true;
+  if(e.key==="ArrowDown") keys.down=true;
+  if(e.key==="ArrowLeft") keys.left=true;
+  if(e.key==="ArrowRight") keys.right=true;
+});
+window.addEventListener("keyup", e=>{
+  if(e.key==="ArrowUp") keys.up=false;
+  if(e.key==="ArrowDown") keys.down=false;
+  if(e.key==="ArrowLeft") keys.left=false;
+  if(e.key==="ArrowRight") keys.right=false;
+});
+
+// --- Missões ---
+let missions = [
+  {desc:"Trabalhar para ganhar $20", condition:()=>player.money>=20},
+  {desc:"Comer e recuperar fome", condition:()=>player.hunger>=100},
+  {desc:"Dormir para recuperar energia", condition:()=>player.energy>=100},
+  {desc:"Ir à academia melhorar saúde", condition:()=>player.health>=100}
+];
+let currentMission = 0;
+
+// --- Loop principal ---
+function update(){
+  // Movimento
+  if(keys.up) player.y -= player.speed;
+  if(keys.down) player.y += player.speed;
+  if(keys.left) player.x -= player.speed;
+  if(keys.right) player.x += player.speed;
+
+  // Limites
+  if(player.x<0) player.x=0;
+  if(player.y<0) player.y=0;
+  if(player.x+player.size>canvas.width) player.x=canvas.width-player.size;
+  if(player.y+player.size>canvas.height) player.y=canvas.height-player.size;
+
+  // Interações
+  objects.forEach(obj=>{
+    if(player.x+player.size>obj.x && player.x<obj.x+obj.width && player.y+player.size>obj.y && player.y<obj.y+obj.height){
+      obj.action();
+    }
+  });
+
+  // Consumo diário
+  player.energy = Math.max(0, player.energy - 0.03);
+  player.hunger = Math.max(0, player.hunger - 0.02);
+  player.health = Math.max(0, player.health - 0.01);
+
+  // Atualizar HUD
+  energySpan.innerText = Math.floor(player.energy);
+  hungerSpan.innerText = Math.floor(player.hunger);
+  moneySpan.innerText = player.money;
+  healthSpan.innerText = Math.floor(player.health);
+
+  // Atualizar missão
+  if(missions[currentMission].condition()){
+    currentMission++;
+    if(currentMission>=missions.length){
+      alert("Parabéns! Você completou todas as missões do dia!");
+      currentMission=0;
+      player.money=0; player.energy=50; player.hunger=50; player.health=50;
+    }
+  }
+  missionDiv.innerText = "Missão atual: " + missions[currentMission].desc;
+
+  draw();
+  requestAnimationFrame(update);
+}
+
+// --- Desenhar ---
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Céu
+  ctx.fillStyle="#87ceeb";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // Grama
+  ctx.fillStyle="#88cc88";
+  ctx.fillRect(0, canvas.height-100, canvas.width, 100);
+
+  // Ruas
+  ctx.fillStyle="#666666";
+  ctx.fillRect(0, canvas.height-150, canvas.width, 50);
+
+  // Prédios simples
+  for(let i=0;i<canvas.width;i+=250){
+    ctx.fillStyle="#d2691e";
+    ctx.fillRect(i, canvas.height-300, 150, 150);
+  }
+
+  // Árvores
+  for(let i=100;i<canvas.width;i+=200){
+    ctx.fillStyle="#8B4513";
+    ctx.fillRect(i+10, canvas.height-200, 10, 50); // tronco
+    ctx.beginPath();
+    ctx.arc(i+15, canvas.height-220, 20, 0, Math.PI*2); // copa
+    ctx.fillStyle="#32CD32";
+    ctx.fill();
+  }
+
+  // Objetos interativos
+  objects.forEach(obj=>{
+    ctx.fillStyle=obj.color;
+    ctx.fillRect(obj.x,obj.y,obj.width,obj.height);
+    ctx.fillStyle="black";
+    ctx.font="16px Arial";
+    ctx.fillText(obj.type,obj.x+5,obj.y+obj.height/2+5);
+  });
+
+  // Player
+  ctx.fillStyle="red";
+  ctx.fillRect(player.x, player.y, player.size, player.size);
+}
+</script>
+
+</body>
+</html>
